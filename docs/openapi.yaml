@@ -1,0 +1,184 @@
+openapi: 3.1.0
+info:
+  title: Zimmero Automation API
+  version: 1.0.0
+  description: |
+    Outbound HTTPS polling for building automation. Create one connection
+    per property and installation in Zimmero organization settings. Send
+    both headers on every request. Never send credentials in the URL.
+    Store the secret securely when it is displayed. Rotation invalidates
+    the old secret immediately. Revocation is permanent.
+
+    Version 1 grants only rooms:read. New operations requiring additional
+    permissions will require explicit consent. Clients should ignore new
+    fields. Poll every 60 seconds and treat any failed read as unavailable.
+servers:
+  - url: https://dashboard.zimmero.app
+security:
+  - clientKey: []
+    bearer: []
+paths:
+  /api/v1/automation/state:
+    get:
+      operationId: getAutomationState
+      summary: Read the full state of the authenticated property
+      description: |
+        Requires rooms:read. The connection determines the property.
+        All rooms including inactive ones are present in every successful
+        snapshot. Removed rooms are absent. One property has at most one
+        identifier per room. No guest, payment or reservation identifiers
+        are returned. The limits are 120 requests per IP address and 10
+        requests per authenticated connection per minute. Authorized reads of
+        one property may share a snapshot for up to three seconds within the
+        same local day. Access is checked on every request.
+      parameters:
+        - name: If-None-Match
+          in: header
+          description: ETag from the previous successful read on this connection.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Complete snapshot for one property.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {schema: {type: string}, example: 'private, max-age=0, must-revalidate'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+        '304':
+          description: Access is valid and the previous snapshot is unchanged.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+        '401':
+          description: Invalid or missing credentials. Request new credentials.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '403':
+          description: |
+            Retry access_suspended on the regular schedule with the same keys.
+            Revoked connections (revoked) and missing grants (insufficient_scope)
+            require credentials with read access. Use HTTPS for https_required.
+            Older servers may return forbidden without a specific reason.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          description: Limit exceeded. Wait before retrying.
+          headers:
+            Retry-After:
+              description: Delay in seconds.
+              schema: {type: integer, minimum: 1}
+              example: 60
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+components:
+  securitySchemes:
+    clientKey:
+      type: apiKey
+      in: header
+      name: X-Zimmero-Client-Key
+    bearer:
+      type: http
+      scheme: bearer
+  headers:
+    ETag:
+      description: Opaque validator for conditional reads.
+      schema: {type: string}
+  schemas:
+    Snapshot:
+      type: object
+      required: [property, summary, rooms]
+      properties:
+        property:
+          type: object
+          required: [id, name, timezone]
+          properties:
+            id: {type: string, format: uuid, description: Stable across key and connection changes.}
+            name: {type: string, minLength: 1}
+            timezone: {type: string, description: IANA time zone for all day boundaries., example: Europe/Berlin}
+        summary: {$ref: '#/components/schemas/Summary'}
+        rooms:
+          type: array
+          items: {$ref: '#/components/schemas/Room'}
+    Room:
+      type: object
+      required: [id, name, status, occupied, reserved, blocked, arrival_today, departure_today, next_arrival_at, next_departure_at, cleaning_status]
+      properties:
+        id: {type: string, format: uuid, description: Stable across renames.}
+        name: {type: string, minLength: 1, description: Room number with optional room name.}
+        status:
+          type: string
+          enum: [occupied, inactive, blocked, reserved, vacant]
+          description: |
+            First applicable state in the listed order. Vacant means no operational
+            occupancy or confirmed reservation for tonight. This is not a sales
+            availability check. Options, offers and inquiries do not trigger arrivals.
+        active:
+          type: boolean
+          description: |
+            Room enabled in Zimmero, independent of check-in and out-of-service blocks.
+            Older v1 responses may omit this field. Only control heating when active
+            is explicitly true and blocked is false, even if the status is occupied.
+        occupied:
+          type: boolean
+          description: A stay is checked in until actual check-out, including the departure day.
+        reserved:
+          type: boolean
+          description: A confirmed stay awaiting check-in covers tonight. Can overlap occupied at turnover.
+        blocked:
+          type: boolean
+          description: Out of service on the local date. The last day of the block is exclusive.
+        arrival_today:
+          type: boolean
+          description: A confirmed or checked-in or completed stay starts today, including room changes.
+        departure_today:
+          type: boolean
+          description: A stay is due to end today or actually checked out today. Actual check-out takes precedence.
+        next_arrival_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Earliest pending confirmed stay with a departure after today, at the
+            property's standard check-in time on its starting date. This may be
+            in the past until check-in or cancellation. Null means none scheduled.
+        next_departure_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Earliest scheduled end of a confirmed or checked-in stay at the
+            property's standard check-out time. Null means none scheduled.
+            Both timestamps include the UTC offset on the target date.
+        cleaning_status:
+          type: string
+          enum: [no_plan, not_scheduled, pending, done]
+          description: |
+            Daily and departure cleaning only. No published plan or no access
+            gives no_plan. No such task on a published plan gives not_scheduled.
+            Any open cleaning task gives pending. Done means all tasks completed.
+    Summary:
+      type: object
+      required: [occupancy_percent, occupied_rooms, vacant_rooms, expected_arrivals_today, expected_departures_today, rooms_to_clean]
+      properties:
+        occupancy_percent:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of rooms other than inactive with a current check-in. Zero for an empty property.
+        occupied_rooms: {type: integer, minimum: 0, description: Distinct rooms with a current check-in.}
+        vacant_rooms: {type: integer, minimum: 0, description: Rooms whose status is vacant.}
+        expected_arrivals_today: {type: integer, minimum: 0, description: Confirmed arrivals still awaiting check-in.}
+        expected_departures_today: {type: integer, minimum: 0, description: Scheduled departures still awaiting check-out.}
+        rooms_to_clean:
+          type: [integer, 'null']
+          minimum: 0
+          description: Distinct rooms pending cleaning. Unassigned tasks are ignored. Null without a published plan.
+    Problem:
+      type: object
+      required: [status, code, title, detail]
+      properties:
+        status: {type: integer}
+        code: {type: string, enum: [unauthorized, forbidden, revoked, insufficient_scope, access_suspended, https_required, rate_limited]}
+        title: {type: string}
+        detail: {type: string}

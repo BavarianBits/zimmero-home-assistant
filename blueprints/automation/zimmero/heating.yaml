@@ -1,0 +1,120 @@
+blueprint:
+  name: Zimmero room heating
+  description: >-
+    Set single target temperatures for a Zimmero room. Use the temperature unit
+    configured in Home Assistant and thermostats in heating mode. Keep comfort
+    during same-day turnover. Set comfort once at check-in and respect manual
+    changes during the stay. Skip blocked, inactive and unavailable rooms.
+    Check the schedule every minute outside a stay.
+  domain: automation
+  homeassistant:
+    min_version: "2026.3.0"
+  input:
+    room:
+      name: Zimmero room
+      selector:
+        device:
+          filter:
+            - integration: zimmero
+              model: Room
+    thermostats:
+      name: Thermostats
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    comfort:
+      name: Comfort temperature
+      description: Enter the target in your Home Assistant temperature unit.
+      selector:
+        number:
+          min: 5
+          max: 95
+          step: 0.5
+          mode: box
+    setback:
+      name: Setback temperature
+      description: Enter a lower target in the same unit.
+      selector:
+        number:
+          min: 5
+          max: 95
+          step: 0.5
+          mode: box
+    preheat:
+      name: Preheat before arrival
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 2880
+          step: 1
+          mode: box
+          unit_of_measurement: min
+
+mode: queued
+trigger_variables:
+  room: !input room
+triggers:
+  - trigger: template
+    id: check_in
+    value_template: >-
+      {{ expand(device_entities(room))
+         | selectattr('attributes.next_arrival_at', 'defined')
+         | selectattr('state', 'eq', 'occupied') | list | count > 0 }}
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: "/1"
+variables:
+  thermostats: !input thermostats
+  comfort: !input comfort
+  setback: !input setback
+  preheat: !input preheat
+  status_entity: >-
+    {{ expand(device_entities(room))
+       | selectattr('attributes.next_arrival_at', 'defined')
+       | map(attribute='entity_id') | first | default('') }}
+actions:
+  - condition: template
+    value_template: >-
+      {{ comfort > setback and status_entity != '' }}
+  - variables:
+      arrival: "{{ state_attr(status_entity, 'next_arrival_at') }}"
+      status: "{{ states(status_entity) }}"
+  - condition: template
+    value_template: >-
+      {{ (status == 'occupied' and trigger.id | default('') == 'check_in'
+          and trigger.entity_id == status_entity and trigger.from_state is not none
+          and trigger.from_state.state in ['vacant', 'reserved'])
+         or (status == 'vacant' and arrival is none)
+         or (status in ['vacant', 'reserved'] and as_timestamp(arrival, none) is not none) }}
+  - variables:
+      target: >-
+        {% set warm = status == 'occupied'
+           or (status == 'reserved' and state_attr(status_entity, 'turnover_today'))
+           or (arrival is not none and as_timestamp(arrival) <= as_timestamp(now()) + preheat * 60) %}
+        {{ comfort if warm else setback }}
+  - repeat:
+      for_each: "{{ thermostats }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: >-
+                {{ states(status_entity) == status
+                   and state_attr(status_entity, 'active') is true
+                   and state_attr(status_entity, 'blocked') is false
+                   and state_attr(status_entity, 'next_arrival_at') == arrival
+                   and states(repeat.item) == 'heat'
+                   and state_attr(repeat.item, 'temperature') is number
+                   and state_attr(repeat.item, 'min_temp') | float(-273) <= target
+                   and target <= state_attr(repeat.item, 'max_temp') | float(100)
+                   and state_attr(repeat.item, 'temperature') != target }}
+          then:
+            - action: climate.set_temperature
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                temperature: "{{ target }}"

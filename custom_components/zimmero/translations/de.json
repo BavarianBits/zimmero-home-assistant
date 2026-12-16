@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zimmero-Haus verbinden",
+        "description": "Erstelle in den Zimmero-Organisationseinstellungen unter Home Assistant und Gebäudeautomation eine Verbindung.",
+        "data": {
+          "client_key": "Client-Kennung",
+          "api_key": "API-Schlüssel"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Zimmero erneut verbinden",
+        "description": "Gib gültige Zugangsdaten für dasselbe Haus ein.",
+        "data": {
+          "client_key": "Client-Kennung",
+          "api_key": "API-Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "access_suspended": "Der Zugriff auf dieses Haus ist vorübergehend gesperrt. Versuche es nach der Freigabe erneut.",
+      "cannot_connect": "Zimmerzustände konnten nicht abgerufen werden. Versuche es später erneut.",
+      "invalid_auth": "Prüfe beide Schlüssel und den Lesezugriff."
+    },
+    "abort": {
+      "already_configured": "Dieses Haus ist bereits verbunden.",
+      "unique_id_mismatch": "Diese Zugangsdaten gehören zu einem anderen Haus.",
+      "reauth_successful": "Zimmero ist wieder verbunden."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "occupied": {
+        "name": "Belegt"
+      },
+      "reserved": {
+        "name": "Reserviert"
+      },
+      "blocked": {
+        "name": "Zimmer gesperrt"
+      },
+      "arrival_today": {
+        "name": "Anreise heute"
+      },
+      "departure_today": {
+        "name": "Abreise heute"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Zimmerstatus",
+        "state": {
+          "occupied": "Belegt",
+          "reserved": "Reserviert",
+          "blocked": "Zimmer gesperrt",
+          "inactive": "Inaktiv",
+          "vacant": "Frei"
+        }
+      },
+      "cleaning_status": {
+        "name": "Reinigungsstatus",
+        "state": {
+          "no_plan": "Kein veröffentlichter Plan",
+          "pending": "Offen",
+          "done": "Erledigt",
+          "not_scheduled": "Nicht vorgesehen"
+        }
+      },
+      "next_arrival_at": {
+        "name": "Nächste Anreise"
+      },
+      "next_departure_at": {
+        "name": "Nächste Abreise"
+      },
+      "occupancy_percent": {
+        "name": "Auslastung"
+      },
+      "occupied_rooms": {
+        "name": "Belegte Zimmer"
+      },
+      "vacant_rooms": {
+        "name": "Freie Zimmer"
+      },
+      "expected_arrivals_today": {
+        "name": "Erwartete Anreisen heute"
+      },
+      "expected_departures_today": {
+        "name": "Erwartete Abreisen heute"
+      },
+      "rooms_to_clean": {
+        "name": "Zu reinigende Zimmer"
+      }
+    }
+  }
+}

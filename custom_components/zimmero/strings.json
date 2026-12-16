@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect a Zimmero property",
+        "description": "Create a connection under Home Assistant and building automation in your Zimmero organization settings.",
+        "data": {
+          "client_key": "Client key",
+          "api_key": "API key"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect Zimmero",
+        "description": "Enter valid credentials for the same property.",
+        "data": {
+          "client_key": "Client key",
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "access_suspended": "Access to this property is temporarily suspended. Try again once access is restored.",
+      "cannot_connect": "Could not retrieve room states. Try again later.",
+      "invalid_auth": "Check your keys and read access."
+    },
+    "abort": {
+      "already_configured": "This property is already connected.",
+      "unique_id_mismatch": "These credentials belong to another property.",
+      "reauth_successful": "Zimmero has been reconnected."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "occupied": {
+        "name": "Occupied"
+      },
+      "reserved": {
+        "name": "Reserved"
+      },
+      "blocked": {
+        "name": "Blocked"
+      },
+      "arrival_today": {
+        "name": "Arrival today"
+      },
+      "departure_today": {
+        "name": "Departure today"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Room status",
+        "state": {
+          "occupied": "Occupied",
+          "reserved": "Reserved",
+          "blocked": "Blocked",
+          "inactive": "Inactive",
+          "vacant": "Vacant"
+        }
+      },
+      "cleaning_status": {
+        "name": "Cleaning status",
+        "state": {
+          "no_plan": "No published plan",
+          "pending": "Pending",
+          "done": "Done",
+          "not_scheduled": "Not scheduled"
+        }
+      },
+      "next_arrival_at": {
+        "name": "Next arrival"
+      },
+      "next_departure_at": {
+        "name": "Next departure"
+      },
+      "occupancy_percent": {
+        "name": "Occupancy"
+      },
+      "occupied_rooms": {
+        "name": "Occupied rooms"
+      },
+      "vacant_rooms": {
+        "name": "Vacant rooms"
+      },
+      "expected_arrivals_today": {
+        "name": "Expected arrivals today"
+      },
+      "expected_departures_today": {
+        "name": "Expected departures today"
+      },
+      "rooms_to_clean": {
+        "name": "Rooms to clean"
+      }
+    }
+  }
+}

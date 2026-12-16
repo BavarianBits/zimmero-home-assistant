@@ -1,0 +1,45 @@
+# Zimmero for Home Assistant
+
+<img src="custom_components/zimmero/brand/icon.png" width="100" alt="Zimmero">
+
+Connect your [Zimmero](https://zimmero.app) properties to Home Assistant. This official Zimmero custom integration creates a virtual device for every room and a separate device for property totals. You can use those states to automate thermostats, lights or service displays.
+
+[Deutsch installieren](docs/installation-de.md) · [Install in English](docs/installation-en.md) · [Automation examples](docs/examples.md) · [OpenAPI](docs/openapi.yaml)
+
+## How it works
+
+Home Assistant makes one outgoing HTTPS request per property every 60 seconds. No incoming port, public Home Assistant URL or gateway is needed. All commands to physical devices stay in Home Assistant.
+
+**Occupied** turns on at check-in and off at check-out.
+
+| Device | Entities |
+| --- | --- |
+| Room | Occupied, reserved, arrival today, departure today, blocked |
+| Room | Room status, next arrival, next departure, cleaning status |
+| Property | Occupancy percentage, occupied rooms, vacant rooms |
+| Property | Expected arrivals today, expected departures today, rooms to clean |
+
+New rooms appear automatically. Room renames preserve identities. A successful full refresh removes devices for deleted rooms. Inactive rooms stay visible. A failed refresh marks entities unavailable and retains their identities until the connection recovers.
+
+* A confirmed arrival remains scheduled until check-in, cancellation, no-show or the end of the booked nights. Options and inquiries do not start preheating.
+* At turnover, a departing stay can still be checked in while a new stay is reserved. The next arrival always refers to the pending stay.
+* Schedule sensors use the standard local check-in and check-out times on the relevant dates. Home Assistant displays the resulting instants in its configured time zone. Unknown timestamps mean there is no corresponding scheduled stay when the connection is healthy.
+* Cleaning reflects daily and departure cleaning tasks on the published plan. Without a published plan the room shows `no_plan` and the property count is unknown. A completed task is no guarantee of physical cleanliness.
+* A vacant room has no check-in, confirmed booking for tonight, operational block or deactivation. Use Zimmero itself to determine sales availability.
+
+## Optional heating
+
+The [room heating blueprint](blueprints/automation/zimmero/heating.yaml) accepts a room device, one or more thermostats, two temperature targets and a preheat interval. It keeps comfort during a same-day handover and skips unknown, unavailable, blocked and inactive room states. Start with one test room and verify the schedule before extending it to a property.
+
+## Privacy and support
+
+The API does not include guest names, contact information, booking identifiers or payments. Treat room labels and occupancy history as sensitive. Protect access to Home Assistant, its backups and its recorder. Never put credentials or customer data in issues.
+
+See [the changelog](CHANGELOG.md) for compatibility changes and [the MIT license](LICENSE) for reuse. To contribute, use Python 3.14 and run the checks below in a virtual environment.
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m pytest -q
+ruff check .
+ruff format --check .
+```
