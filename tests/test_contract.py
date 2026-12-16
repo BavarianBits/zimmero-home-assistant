@@ -80,3 +80,15 @@ def test_hacs_metadata():
     for field in ("version", "documentation", "issue_tracker", "codeowners"):
         assert manifest[field]
     assert (ROOT / "brand/icon.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_room_dashboard_example():
+    card = yaml.safe_load(Path("docs/room-card.yaml").read_text())
+    assert card["type"] == "entities"
+    assert card["show_header_toggle"] is False
+    assert [entity.split(".")[0] for entity in card["entities"]] == [
+        "sensor",
+        "sensor",
+        "sensor",
+        "climate",
+    ]

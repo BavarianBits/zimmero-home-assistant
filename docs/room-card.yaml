@@ -1,0 +1,8 @@
+type: entities
+title: "101"
+show_header_toggle: false
+entities:
+  - sensor.room_101_status
+  - sensor.room_101_temperature
+  - sensor.room_101_humidity
+  - climate.room_101_radiator

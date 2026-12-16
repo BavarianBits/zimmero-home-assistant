@@ -35,6 +35,19 @@ Vor der Anreise prüft die Vorlage den Zeitplan jede Minute. Bei einem erkannten
 
 Bei gesperrten, inaktiven oder unbekannten Zimmern bleibt der letzte Sollwert bestehen. Das gilt auch, wenn der Zimmerstatus noch **Belegt** anzeigt. Die Vorlage wechselt den Betriebsmodus eines Thermostats nie. Prüfe bei einer längeren Sperre die Temperatur am Gerät.
 
+## 5. Optional einen Sonoff-Raumfühler verbinden
+
+Wenn du einen SONOFF TRVZB mit Zigbee2MQTT nutzt, kannst du die Temperatur abseits des Heizkörpers messen. Die Heizvorlage legt den Sollwert fest. Eine zweite Automatisierung übermittelt die gemessene Raumtemperatur an das Ventil. Beide arbeiten unabhängig voneinander.
+
+1. Öffne in Home Assistant das Gerät des TRVZB. Prüfe, ob **External temperature input** in °C und **Temperature sensor select** verfügbar sind. Aktiviere die Entitäten bei Bedarf. Fehlen sie, prüfe die [Gerätebeschreibung bei Zigbee2MQTT](https://www.zigbee2mqtt.io/devices/TRVZB.html).
+2. Importiere die [Vorlage für den Raumfühler](https://github.com/BavarianBits/zimmero-home-assistant/blob/main/blueprints/automation/zimmero/sonoff_trvzb.yaml). Für den lokalen Test kannst du die Datei neben `heating.yaml` kopieren und die Automatisierungen neu laden.
+3. Erstelle eine Automatisierung pro Ventil. Wähle bei **Room temperature** die Temperatur des separaten Raumfühlers. Wähle darunter die beiden Entitäten desselben Ventils aus Schritt 1. In der Heizvorlage für das Zimmer wählst du die Klimaentität dieses Ventils.
+4. Führe die Fühlervorlage einmal aus. Vergleiche den Messwert mit **External temperature input**. Als Temperaturquelle sollte anschließend `remote_temperature` oder bei älteren Versionen `external` erscheinen. Überprüfe auch, ob eine Änderung am Thermostat während des Aufenthalts erhalten bleibt.
+
+Die Vorlage sendet bei Temperaturänderungen, beim Start und alle fünf Minuten. Sie wartet vor dem Umschalten bis zu 15 Sekunden auf den passenden Wert am Eingang. Meldet der Fühler 30 Minuten lang keinen Wert oder ist er nicht erreichbar, stoppt die Übertragung bis zur nächsten gültigen Meldung. Prüfe am Testventil, wie es bei einem Ausfall auf seinen eingebauten Fühler zurückgreift. Deaktiviere die Fühlervorlage, bevor du dauerhaft den eingebauten Fühler auswählst.
+
+Für eine gemeinsame Ansicht kannst du die [Beispielkarte](room-card.yaml) in den Code-Editor einer manuellen Dashboard-Karte kopieren. Ersetze die vier Entitätskennungen durch Zimmerstatus, Temperatur, Luftfeuchtigkeit und Thermostat des Zimmers. Die Luftfeuchtigkeit dient zur Anzeige. Die Messwerte bleiben in deinem Smart Home.
+
 ## Zugang ändern und Fehler beheben
 
 * Wähle in Zimmero **Schlüssel erneuern**. Der alte Schlüssel verliert sofort seine Gültigkeit. Öffne die Benachrichtigung zur erneuten Anmeldung in Home Assistant und hinterlege die Zugangsdaten desselben Hauses.

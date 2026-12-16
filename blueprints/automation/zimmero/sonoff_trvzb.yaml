@@ -1,0 +1,91 @@
+blueprint:
+  name: Zimmero room temperature for SONOFF TRVZB
+  description: >-
+    Connect one room thermometer to one TRVZB via Zigbee2MQTT. Select the
+    external temperature input and temperature source of the same valve.
+    Sends a fresh reading on change and every five minutes. Stops forwarding
+    after 30 minutes without a report. Runs independently of the heating
+    schedule and never changes the target temperature or HVAC mode.
+  domain: automation
+  homeassistant:
+    min_version: "2026.3.0"
+  input:
+    thermometer:
+      name: Room temperature
+      description: Choose the temperature sensor of the room thermometer.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: temperature
+    external_input:
+      name: TRVZB external temperature input
+      description: Choose the valve's external_temperature_input number in °C.
+      selector:
+        entity:
+          filter:
+            - domain: number
+              integration: mqtt
+    sensor_select:
+      name: TRVZB temperature sensor select
+      description: Choose temperature_sensor_select on the same TRVZB.
+      selector:
+        entity:
+          filter:
+            - domain: select
+              integration: mqtt
+
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: !input thermometer
+    to: null
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: "/5"
+variables:
+  thermometer: !input thermometer
+  external_input: !input external_input
+  sensor_select: !input sensor_select
+  remote: >-
+    {% set options = state_attr(sensor_select, 'options') or [] %}
+    {{ 'remote_temperature' if 'remote_temperature' in options
+       else 'external' if 'external' in options else '' }}
+actions:
+  - condition: template
+    value_template: >-
+      {{ remote != '' and device_id(external_input) is not none
+         and device_id(external_input) == device_id(sensor_select)
+         and not is_state(sensor_select, 'unavailable')
+         and not is_state(external_input, 'unavailable')
+         and state_attr(external_input, 'unit_of_measurement') == '°C'
+         and state_attr(thermometer, 'unit_of_measurement') in ['°C', '°F']
+         and is_number(states(thermometer))
+         and (now() - states[thermometer].last_reported).total_seconds() < 1800 }}
+  - variables:
+      celsius: >-
+        {% set value = states(thermometer) | float %}
+        {{ ((value - 32) * 5 / 9 if state_attr(thermometer, 'unit_of_measurement') == '°F'
+            else value) | round(1) }}
+  - condition: template
+    value_template: >-
+      {{ 0 <= celsius <= 99.9 and
+         state_attr(external_input, 'min') | float(0) <= celsius <=
+         state_attr(external_input, 'max') | float(99.9) }}
+  - action: number.set_value
+    target:
+      entity_id: !input external_input
+    data:
+      value: "{{ celsius }}"
+  - condition: template
+    value_template: "{{ not is_state(sensor_select, remote) }}"
+  # Never switch to a remote reading before the valve has reported it.
+  - wait_template: "{{ states(external_input) | float(-1) == celsius }}"
+    timeout: "00:00:15"
+    continue_on_timeout: false
+  - action: select.select_option
+    target:
+      entity_id: !input sensor_select
+    data:
+      option: "{{ remote }}"

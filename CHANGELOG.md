@@ -8,6 +8,7 @@
 * Nine room entities and six property totals with English and German translations.
 * Shared conditional polling, room discovery and registry cleanup.
 * Optional manufacturer-independent heating blueprint.
+* Optional Zigbee2MQTT blueprint for an external SONOFF TRVZB thermometer and an example room dashboard card.
 * Automation API v1 contract, installation guides and automated validation.
 
 ### Fixed

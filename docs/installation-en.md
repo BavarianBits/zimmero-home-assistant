@@ -35,6 +35,19 @@ Before arrival the automation checks the schedule every minute. It sets comfort 
 
 Blocked, inactive and unavailable rooms keep the last setpoint, even if the room still shows **Occupied**. The automation never changes the thermostat mode. Check the setting on the thermostat when taking a room out of service for an extended period.
 
+## 5. Optional SONOFF room thermometer
+
+If you use a SONOFF TRVZB with Zigbee2MQTT, you can measure the temperature away from the radiator. The heating blueprint sets the target. A separate automation supplies the measured temperature to the valve. It works even when Zimmero is offline.
+
+1. Open the TRVZB device in Home Assistant. Look for **External temperature input** in °C and **Temperature sensor select**. Enable both entities if needed. If they are missing, check the [Zigbee2MQTT device page](https://www.zigbee2mqtt.io/devices/TRVZB.html).
+2. Import the [room thermometer blueprint](https://github.com/BavarianBits/zimmero-home-assistant/blob/main/blueprints/automation/zimmero/sonoff_trvzb.yaml). For a local test copy the file next to `heating.yaml` and reload automations.
+3. Create one automation per valve. For **Room temperature**, choose the separate thermometer's temperature sensor. Choose both entities from step 1 on the same TRVZB. Use that valve's climate entity in the room heating blueprint.
+4. Run the thermometer automation once. Compare **External temperature input** with the thermometer. The selected source should become `remote_temperature` or `external` on older versions. Also check that changing the setpoint during a stay preserves the new setting.
+
+The automation sends on temperature changes, at startup and every five minutes. It waits up to 15 seconds for the input to show the matching value before switching sources. It stops sending if the sensor is unavailable or has not reported for 30 minutes. Test how your valve falls back to its built-in sensor during an outage. Disable this automation before manually switching back to the built-in sensor for good.
+
+To see all four entities together, copy the [example card](room-card.yaml) into the code editor for a manual dashboard card. Replace the entity IDs with the room status, temperature, humidity and thermostat for that room. Humidity is for display only. Sensor readings stay in your smart home.
+
 ## Access and troubleshooting
 
 * **Rotate key** immediately invalidates the old key. Follow the reauthentication notification in Home Assistant and enter valid credentials for the same property.

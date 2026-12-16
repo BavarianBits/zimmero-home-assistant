@@ -33,6 +33,10 @@ The [room heating blueprint](blueprints/automation/zimmero/heating.yaml) accepts
 
 The room status sensor includes the independent `active` and `blocked` attributes. Heating requires `active: true` and `blocked: false`, even when the room is occupied. Older API responses without `active` can still populate sensors. The blueprint leaves the thermostat unchanged until it has both flags. An outage or a restart during an existing stay does not count as a new check-in.
 
+### SONOFF TRVZB and Zigbee2MQTT
+
+The optional [external thermometer blueprint](blueprints/automation/zimmero/sonoff_trvzb.yaml) sends the measured room temperature to a SONOFF TRVZB. It works independently of the heating schedule. Follow the [setup guide](docs/installation-en.md#5-optional-sonoff-room-thermometer) for each valve. The [example dashboard card](docs/room-card.yaml) combines room status, measured temperature, humidity and thermostat control.
+
 ## Privacy and support
 
 The API does not include guest names, contact information, booking identifiers or payments. Treat room labels and occupancy history as sensitive. Protect access to Home Assistant, its backups and its recorder. Never put credentials or customer data in issues.
