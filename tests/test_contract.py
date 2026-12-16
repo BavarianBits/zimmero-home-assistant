@@ -2,6 +2,7 @@
 
 import json
 import re
+import struct
 from pathlib import Path
 
 import yaml
@@ -79,7 +80,9 @@ def test_hacs_metadata():
     assert manifest["iot_class"] == "cloud_polling"
     for field in ("version", "documentation", "issue_tracker", "codeowners"):
         assert manifest[field]
-    assert (ROOT / "brand/icon.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    icon = (ROOT / "brand/icon.png").read_bytes()
+    assert icon.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack_from(">II", icon, 16) == (256, 256)
 
 
 def test_room_dashboard_example():
