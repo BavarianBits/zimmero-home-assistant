@@ -12,7 +12,7 @@ For a local test you can also copy the entire `custom_components/zimmero` folder
 
 ## 2. Create credentials
 
-1. In Zimmero, open **Management > Organization settings > Home Assistant and building automation**.
+1. In Zimmero, open **Management > Organization settings > Zimmero Connect API > New connection**.
 2. Choose a property and a distinct name for this installation.
 3. Select **Create credentials**. Save the client key and the API key securely. The API key is displayed once.
 

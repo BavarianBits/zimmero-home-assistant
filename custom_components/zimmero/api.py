@@ -1,4 +1,4 @@
-"""Read-only client for the Zimmero Automation API."""
+"""Read-only client for the Zimmero Connect API."""
 
 import asyncio
 import json

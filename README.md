@@ -8,7 +8,7 @@ Connect your [Zimmero](https://zimmero.app) properties to Home Assistant. This o
 
 ## How it works
 
-Home Assistant makes one outgoing HTTPS request per property every 60 seconds. No incoming port, public Home Assistant URL or gateway is needed. All commands to physical devices stay in Home Assistant.
+Home Assistant reads the [Zimmero Connect API](docs/openapi.yaml) over HTTPS once per property every 60 seconds. No incoming port, public Home Assistant URL or gateway is needed. All commands to physical devices stay in Home Assistant.
 
 **Occupied** turns on at check-in and off at check-out.
 

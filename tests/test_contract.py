@@ -28,7 +28,12 @@ def test_contract(payload):
         "$ref": "#/components/schemas/Snapshot",
         "components": contract["components"],
     }
-    Draft202012Validator(schema, format_checker=FormatChecker()).validate(payload)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(payload)
+    response = contract["paths"][path]["get"]["responses"]["200"]
+    example = response["content"]["application/json"]["example"]
+    validator.validate(example)
+    assert parse_snapshot(example).property_id == example["property"]["id"]
     snapshot = parse_snapshot(payload)
     assert snapshot.property_id == payload["property"]["id"]
     fields = contract["components"]["schemas"]["Room"]["properties"]

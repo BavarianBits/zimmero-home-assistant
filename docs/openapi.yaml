@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Zimmero Automation API
+  title: Zimmero Connect API
   version: 1.0.0
   description: |
     Outbound HTTPS polling for building automation. Create one connection
@@ -45,6 +45,31 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Snapshot'}
+              example:
+                property:
+                  id: "145b4e34-143b-4c73-9a7c-619c76393468"
+                  name: "Hotel Beispiel"
+                  timezone: Europe/Berlin
+                summary:
+                  occupancy_percent: 0
+                  occupied_rooms: 0
+                  vacant_rooms: 0
+                  expected_arrivals_today: 1
+                  expected_departures_today: 0
+                  rooms_to_clean: 0
+                rooms:
+                  - id: "e67a8f3a-12f3-484c-b5c9-31d25f407a7c"
+                    name: "101"
+                    status: reserved
+                    active: true
+                    occupied: false
+                    reserved: true
+                    blocked: false
+                    arrival_today: true
+                    departure_today: false
+                    next_arrival_at: "2027-03-05T15:00:00+01:00"
+                    next_departure_at: "2027-03-07T11:00:00+01:00"
+                    cleaning_status: done
         '304':
           description: Access is valid and the previous snapshot is unchanged.
           headers:

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect a Zimmero property",
-        "description": "Create a connection under Home Assistant and building automation in your Zimmero organization settings.",
+        "description": "Open Zimmero Connect API in your Zimmero organization settings and create a connection.",
         "data": {
           "client_key": "Client key",
           "api_key": "API key"

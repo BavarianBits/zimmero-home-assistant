@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Zimmero-Haus verbinden",
-        "description": "Erstelle in den Zimmero-Organisationseinstellungen unter Home Assistant und Gebäudeautomation eine Verbindung.",
+        "description": "Öffne in den Organisationseinstellungen von Zimmero die Zimmero Connect API und erstelle eine Verbindung.",
         "data": {
           "client_key": "Client-Kennung",
           "api_key": "API-Schlüssel"

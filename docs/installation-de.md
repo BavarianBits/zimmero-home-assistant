@@ -12,8 +12,8 @@ Für einen lokalen Test kannst du alternativ den Ordner `custom_components/zimme
 
 ## 2. Zugangsdaten erstellen
 
-1. Öffne in Zimmero **Verwaltung > Organisationseinstellungen > Home Assistant und Gebäudeautomation**.
-2. Wähle das Haus und vergib einen eindeutigen Namen für die Installation.
+1. Öffne in Zimmero **Verwaltung > Organisationseinstellungen > Zimmero Connect API**.
+2. Wähle unter **Neue Verbindung** das Haus und vergib einen eindeutigen Namen für die Installation.
 3. Wähle **Zugangsdaten erstellen**. Kopiere die Client-Kennung und den einmalig sichtbaren API-Schlüssel. Bewahre ihn in einem Passwortmanager auf.
 
 ## 3. Haus hinzufügen
