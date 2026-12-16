@@ -29,6 +29,19 @@ New rooms appear automatically. Room renames preserve identities. A successful f
 
 ## Optional heating
 
+### Multiple rooms by area
+
+Import each blueprint once. Assign the Zimmero room, thermostats and thermometer to the same Home Assistant area. New areas whose names start with the configured prefix are included automatically.
+
+| Blueprint | One automation for all matching areas |
+| --- | --- |
+| [Room heating by area](blueprints/automation/zimmero/heating_areas.yaml) | Schedules eligible thermostats in areas with exactly one Zimmero room. |
+| [SONOFF TRVZB by area](blueprints/automation/zimmero/sonoff_trvzb_areas.yaml) | Sends one room temperature to all matching Zigbee2MQTT valves in each area. Reports persistent assignment problems. |
+
+See the [German](docs/installation-de.md#mehrere-zimmer) or [English](docs/installation-en.md#multiple-rooms) guide. Start with a narrow prefix. Disable any other automation managing the same setpoints or external inputs.
+
+### Single room
+
 The [room heating blueprint](blueprints/automation/zimmero/heating.yaml) accepts a room device, one or more single-target thermostats in heating mode, two temperature targets and a preheat interval. It sets comfort at check-in, preserves guest changes throughout the stay and keeps comfort during a same-day handover. Start with one test room and verify the schedule before extending it to a property.
 
 The room status sensor includes the independent `active` and `blocked` attributes. Heating requires `active: true` and `blocked: false`, even when the room is occupied. Older API responses without `active` can still populate sensors. The blueprint leaves the thermostat unchanged until it has both flags. An outage or a restart during an existing stay does not count as a new check-in.

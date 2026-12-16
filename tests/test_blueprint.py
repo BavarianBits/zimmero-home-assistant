@@ -1,14 +1,19 @@
-"""Exercise both blueprints through Home Assistant's automation engine."""
+"""Exercise the blueprints through Home Assistant's automation engine."""
 
 import asyncio
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from homeassistant.components.automation.config import AUTOMATION_BLUEPRINT_SCHEMA
 from homeassistant.components.blueprint.models import Blueprint, BlueprintInputs
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt, yaml
 from pytest_homeassistant_custom_component.common import (
@@ -308,3 +313,361 @@ async def test_invalid_external_readings_and_mismatched_valve(hass, valve):
     await hass.async_block_till_done()
     assert not numbers
     assert not choices
+
+
+@pytest.fixture
+async def areas(hass):
+    """Populate Home Assistant's registry as MQTT discovery would."""
+    entry = MockConfigEntry(domain="mqtt")
+    entry.add_to_hass(hass)
+    return AreaDevices(hass, entry)
+
+
+class AreaDevices:
+    def __init__(self, hass, entry):
+        self.hass = hass
+        self.entry = entry
+        self.devices = dr.async_get(hass)
+        self.entities = er.async_get(hass)
+        self.create = ar.async_get(hass).async_create
+
+    def device(self, area, name, model):
+        device = self.devices.async_get_or_create(
+            config_entry_id=self.entry.entry_id,
+            identifiers={("mqtt", name)},
+            model=model,
+        )
+        self.devices.async_update_device(device.id, area_id=area.id)
+        return device.id
+
+    def entity(self, device, entity_id, state, attrs):
+        domain, name = entity_id.split(".")
+        entity = self.entities.async_get_or_create(
+            domain,
+            "mqtt",
+            name,
+            suggested_object_id=name,
+            device_id=device,
+            config_entry=self.entry,
+        )
+        entity_sources(self.hass)[entity.entity_id] = {"domain": "mqtt"}
+        self.hass.states.async_set(entity.entity_id, state, attrs)
+        return entity.entity_id
+
+    def thermostat(self, area, name, mode="heat"):
+        device = self.device(area, name, "Heater")
+        return self.entity(
+            device,
+            f"climate.{name}",
+            mode,
+            {"temperature": 18, "min_temp": 5, "max_temp": 30},
+        )
+
+    def thermometer(self, area, name, value, label=None):
+        device = self.device(area, name, "Thermometer")
+        sensor = self.entity(
+            device,
+            f"sensor.{name}",
+            value,
+            {"device_class": "temperature", "unit_of_measurement": "°C"},
+        )
+        self.entity(
+            device,
+            f"sensor.{name}_humidity",
+            "45",
+            {"device_class": "humidity", "unit_of_measurement": "%"},
+        )
+        if label:
+            self.entities.async_update_entity(sensor, labels={label})
+        return sensor
+
+    def valve(self, area, name, reading="unknown", source="local_temperature"):
+        device = self.device(area, name, "TRVZB")
+        self.entity(device, f"climate.{name}", "heat", {"temperature": 18})
+        self.entity(
+            device,
+            f"sensor.{name}_internal",
+            "26",
+            {"device_class": "temperature", "unit_of_measurement": "°C"},
+        )
+        num = self.entity(
+            device, f"number.{name}_external_temperature_input", reading, LIMITS
+        )
+        sel = self.entity(
+            device,
+            f"select.{name}_temperature_sensor_select",
+            source,
+            {"options": ["local_temperature", "remote_temperature"]},
+        )
+        return num, sel
+
+
+async def run_automation(hass, name, service="trigger"):
+    await hass.services.async_call(
+        "automation", service, {"entity_id": f"automation.{name}"}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def trvs(hass, areas, freezer):
+    freezer.move_to(dt.utcnow().replace(minute=1, second=1, microsecond=0))
+    writes = {}
+    choices = async_mock_service(hass, "select", "select_option")
+    failures = set()
+
+    async def write(call):
+        entity = call.data["entity_id"][0]
+        if entity in failures:
+            raise HomeAssistantError("Simulated failure")
+        writes[entity] = call.data["value"]
+        hass.states.async_set(entity, str(writes[entity]), LIMITS)
+
+    hass.services.async_register("number", "set_value", write)
+    yield writes, choices, failures
+    await run_automation(hass, "sonoff_trvzb_areas", "turn_off")
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_selection(hass, areas, trvs):
+    writes, choices, failures = trvs
+    await setup_blueprint(hass, "sonoff_trvzb_areas", {})
+    a = areas.create("ZIMMER 100")
+    areas.thermometer(a, "room", 20.5)
+    old, bad = areas.valve(a, "failed", reading="20.5")
+    failures.add(old)
+    n, s = areas.valve(a, "first")
+    m, t = areas.valve(a, "second")
+    b = areas.create("Zimmer 101")
+    areas.thermometer(b, "room_b", 19)
+    areas.thermometer(b, "extra_b", 27)
+    areas.valve(b, "ambiguous")
+    c = areas.create("Lobby")
+    areas.thermometer(c, "room_c", 18)
+    areas.valve(c, "lobby")
+    await run_automation(hass, "sonoff_trvzb_areas")
+    assert writes == {n: 20.5, m: 20.5}
+    assert {call.data["entity_id"][0] for call in choices} == {s, t}
+    assert old not in writes and bad not in {
+        call.data["entity_id"][0] for call in choices
+    }
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_lost_labelled_sensor(hass, areas, trvs):
+    writes, choices, _ = trvs
+    a = areas.create("Suite 3")
+    label = lr.async_get(hass).async_create("Raumfühler").label_id
+    probe = areas.thermometer(a, "correct", 20, label)
+    areas.thermometer(a, "wrong", 31)
+    n, s = areas.valve(a, "first")
+    await setup_blueprint(
+        hass, "sonoff_trvzb_areas", {"prefix": "suite", "source_label": "Raumfühler"}
+    )
+    await run_automation(hass, "sonoff_trvzb_areas")
+    assert writes == {n: 20}
+    assert choices[0].data["entity_id"] == [s]
+    writes.clear()
+    choices.clear()
+    hass.states.async_remove(probe)
+    await run_automation(hass, "sonoff_trvzb_areas")
+    assert not writes and not choices
+
+
+@pytest.fixture
+async def hotel(hass, entry, aioclient_mock, payload, areas, freezer, request):
+    freezer.move_to(dt.utcnow().replace(second=5, microsecond=0))
+    room = payload["rooms"][0]
+    room.update(
+        status="vacant", reserved=False, next_arrival_at=None, arrival_today=False
+    )
+    rooms = [
+        {**room, "id": str(uuid4()), "name": f"Room {index}"} for index in range(16)
+    ]
+    payload["rooms"] = rooms
+    aioclient_mock.get(ENDPOINT, json=payload)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    by_id = {
+        identifier: device.id
+        for device in dr.async_entries_for_config_entry(areas.devices, entry.entry_id)
+        for domain, identifier in device.identifiers
+        if domain == DOMAIN
+    }
+    devices = [by_id[item["id"]] for item in rooms]
+    calls = async_mock_service(hass, "climate", "set_temperature")
+
+    async def refresh(outage=False):
+        calls.clear()
+        aioclient_mock.clear_requests()
+        if outage:
+            aioclient_mock.get(ENDPOINT, status=503)
+        else:
+            aioclient_mock.get(ENDPOINT, json=payload)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    inputs = {"comfort": 21, "setback": 16, "preheat": 90}
+    inputs.update(getattr(request, "param", {}))
+    await setup_blueprint(hass, "heating_areas", inputs)
+    yield rooms, devices, calls, refresh
+    await run_automation(hass, "heating_areas", "turn_off")
+
+
+def targets(calls):
+    return {call.data["entity_id"][0]: call.data["temperature"] for call in calls}
+
+
+async def test_areas_heating(hass, areas, hotel):
+    rooms, devices, calls, refresh = hotel
+    expected = {}
+    for i, device in enumerate(devices):
+        area = areas.create(f"Zimmer {i}")
+        areas.devices.async_update_device(device, area_id=area.id)
+        climate = areas.thermostat(area, f"heat_{i}")
+        expected[climate] = 16
+    areas.thermostat(area, "cooler", "cool")
+    expected[areas.thermostat(area, "extra")] = 16
+    rooms[0].update(next_arrival_at=(dt.utcnow() + timedelta(minutes=80)).isoformat())
+    expected["climate.heat_0"] = 21
+    await refresh()
+    await run_automation(hass, "heating_areas")
+    assert targets(calls) == expected
+    for i in [1, 2, 15]:
+        rooms[i].update(status="occupied", occupied=True)
+    await refresh()
+    assert targets(calls) == {
+        f"climate.{name}": 21 for name in ["heat_1", "heat_2", "heat_15", "extra"]
+    }
+    assert len(calls) == 4
+    hass.states.async_set("climate.heat_2", "heat", {"temperature": 24})
+    await refresh(outage=True)
+    await run_automation(hass, "heating_areas")
+    assert not calls
+    await refresh()
+    assert not calls
+    await run_automation(hass, "heating_areas")
+    assert "climate.heat_2" not in targets(calls)
+    rooms[2].update(status="vacant", occupied=False)
+    await refresh()
+    await run_automation(hass, "heating_areas")
+    assert targets(calls)["climate.heat_2"] == 16
+
+
+@pytest.mark.parametrize(
+    "hotel", [{"prefix": "suite", "thermostat_label": "Radiators"}], indirect=True
+)
+async def test_areas_heating_prefix_and_label(hass, areas, hotel):
+    rooms, devices, calls, refresh = hotel
+    label = lr.async_get(hass).async_create("Radiators").label_id
+    for i, name in enumerate(["Suite 10", "Junior Suite 11", "Zimmer 10"]):
+        area = areas.create(name)
+        areas.devices.async_update_device(devices[i], area_id=area.id)
+        entity = areas.thermostat(area, f"radiator_{i}")
+        areas.entities.async_update_entity(entity, labels={label})
+        areas.thermostat(area, f"other_{i}")
+    rooms[0].update(
+        status="reserved",
+        reserved=True,
+        arrival_today=True,
+        departure_today=True,
+        next_arrival_at=(dt.utcnow() + timedelta(hours=4)).isoformat(),
+    )
+    await refresh()
+    await run_automation(hass, "heating_areas")
+    assert targets(calls) == {"climate.radiator_0": 21}
+    for room in rooms[:3]:
+        room.update(status="occupied", occupied=True)
+    await refresh()
+    assert targets(calls) == {"climate.radiator_0": 21}
+
+
+async def test_areas_heating_skips_ambiguous_and_blocked(hass, areas, hotel):
+    rooms, devices, calls, refresh = hotel
+    for i, name in enumerate(["Zimmer A", "Zimmer B", "Zimmer C", "Suite 10"]):
+        area = areas.create(name)
+        areas.devices.async_update_device(devices[i], area_id=area.id)
+        areas.thermostat(area, f"heat_{i}")
+        if i == 0:
+            areas.devices.async_update_device(devices[4], area_id=area.id)
+    rooms[1].update(blocked=True, status="occupied", occupied=True)
+    rooms[2].update(active=False, status="occupied", occupied=True)
+    rooms[3].update(status="occupied", occupied=True)
+    rooms[4].update(status="occupied", occupied=True)
+    await refresh()
+    await run_automation(hass, "heating_areas")
+    assert not calls
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_warning_and_recovery(hass, areas, trvs, freezer):
+    """Warn once for a persistent gap and clear the same notification after recovery."""
+    problem = areas.create("Zimmer 20")
+    transient = areas.create("Zimmer 21")
+    for area in (problem, transient):
+        areas.valve(area, area.id, reading="21", source="remote_temperature")
+    warnings = async_mock_service(hass, "persistent_notification", "create")
+    dismissals = async_mock_service(hass, "persistent_notification", "dismiss")
+    await setup_blueprint(hass, "sonoff_trvzb_areas", {})
+    start = dt.utcnow().replace(minute=5, second=5, microsecond=0)
+    freezer.move_to(start)
+    async_fire_time_changed(hass)
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert not warnings
+    areas.thermometer(transient, "recovered", 21)
+    freezer.tick(timedelta(seconds=65))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(warnings) == 1
+    assert "Zimmer 20" in warnings[0].data["message"]
+    assert "Zimmer 21" not in warnings[0].data["message"]
+    areas.thermometer(problem, "restored", 21)
+    freezer.move_to(start + timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert dismissals[-1].data["notification_id"] == warnings[0].data["notification_id"]
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_requires_fresh_report(hass, areas, trvs):
+    """The service can return normally without any feedback from the valve."""
+    _, choices, _ = trvs
+    a = areas.create("Zimmer 22")
+    areas.thermometer(a, "probe", 20)
+    areas.valve(a, "silent", reading="20")
+    numbers = async_mock_service(hass, "number", "set_value")
+    await setup_blueprint(hass, "sonoff_trvzb_areas", {})
+    await run_automation(hass, "sonoff_trvzb_areas")
+    assert len(numbers) == 1
+    assert not choices
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_heartbeat(hass, areas, trvs, freezer):
+    writes, choices, _ = trvs
+    a = areas.create("Zimmer 30")
+    areas.thermometer(a, "thermometer", 21)
+    num, _ = areas.valve(a, "trv", reading="21", source="remote_temperature")
+    await setup_blueprint(hass, "sonoff_trvzb_areas", {})
+    for minute, second, expected in [(1, 15, {}), (5, 0, {num: 21})]:
+        writes.clear()
+        freezer.move_to(
+            dt.utcnow().replace(minute=minute, second=second, microsecond=0)
+        )
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert writes == expected
+    assert not choices
+
+
+@pytest.mark.freeze_time(tick=True)
+async def test_areas_trv_stale_probe(hass, areas, trvs, freezer):
+    writes, choices, _ = trvs
+    a = areas.create("Zimmer 31")
+    areas.thermometer(a, "stale", 21)
+    areas.valve(a, "unserved")
+    freezer.tick(timedelta(minutes=31))
+    await setup_blueprint(hass, "sonoff_trvzb_areas", {})
+    await run_automation(hass, "sonoff_trvzb_areas")
+    assert not writes and not choices

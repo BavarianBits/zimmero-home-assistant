@@ -40,3 +40,7 @@ actions:
 ## Preheat before check-in
 
 Use the [heating blueprint](../blueprints/automation/zimmero/heating.yaml). For a property using Celsius, try a comfort target of 21 °C, a setback of 17 °C and 90 minutes of preheating. For a 15:00 arrival, preheating starts around 13:30 local property time. If the stay is cancelled, the next successful poll removes it from the schedule. The next check applies the revised target.
+
+## Extend a pilot room to a floor
+
+For the [area blueprints](installation-en.md#multiple-rooms), start with area prefix `Room 201`. Assign one Zimmero room device, the radiator valves and a separate temperature and humidity sensor to that area. Check the target and external reading on both radiators. If the other areas on the floor are named `Room 202`, `Room 203` and so on, change both prefixes to `Room 2` after reviewing the matching names. Each room keeps its own schedule and reading.

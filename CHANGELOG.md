@@ -9,6 +9,7 @@
 * Shared conditional polling, room discovery and registry cleanup.
 * Optional manufacturer-independent heating blueprint.
 * Optional Zigbee2MQTT blueprint for an external SONOFF TRVZB thermometer and an example room dashboard card.
+* Two area blueprints for heating and SONOFF TRVZB thermometer updates. Each automation discovers matching rooms by area name prefix. The thermometer blueprint checks for fresh input reports and notifies you about persistent assignment problems.
 * Automation API v1 contract, installation guides and automated validation.
 
 ### Fixed

@@ -1,0 +1,160 @@
+blueprint:
+  name: Zimmero room heating by area
+  description: >-
+    One automation for all areas whose names start with the prefix. Assign
+    exactly one Zimmero room and its thermostats to each area. Only single
+    targets in heat mode are changed. Comfort is applied once at check-in.
+    Disable overlapping single-room automations before enabling this one.
+  domain: automation
+  homeassistant:
+    min_version: "2026.3.0"
+  input:
+    prefix:
+      name: Area name prefix
+      description: Case insensitive. A blank prefix disables control.
+      default: Zimmer
+      selector:
+        text: {}
+    thermostat_label:
+      name: Thermostat entity label
+      description: Optional. Leave blank for all eligible thermostats in each matching area.
+      default: ""
+      selector:
+        text: {}
+    comfort:
+      name: Comfort temperature
+      description: Use the Home Assistant temperature unit.
+      selector:
+        number:
+          min: 5
+          max: 95
+          step: 0.5
+          mode: box
+    setback:
+      name: Setback temperature
+      description: Choose a lower temperature in the same unit.
+      selector:
+        number:
+          min: 5
+          max: 95
+          step: 0.5
+          mode: box
+    preheat:
+      name: Preheat before arrival
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 2880
+          step: 1
+          mode: box
+          unit_of_measurement: min
+
+mode: queued
+max: 100
+# Avoid storing traces of unrelated state changes.
+trace:
+  stored_traces: 0
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: "/1"
+  - trigger: event
+    event_type: state_changed
+    id: check_in
+# Reject unrelated events before looking up areas. Newly added rooms also work.
+conditions:
+  - condition: template
+    value_template: >-
+      {% if trigger.id | default('') == 'check_in' %}
+        {% set old = trigger.event.data.old_state %}
+        {% set new = trigger.event.data.new_state %}
+        {{ new is not none and new.state == 'occupied'
+           and 'next_arrival_at' in new.attributes
+           and old is not none and old.state in ['reserved', 'vacant', 'blocked', 'inactive']
+           and new.entity_id in integration_entities('zimmero') }}
+      {% else %}
+        true
+      {% endif %}
+actions:
+  - variables:
+      prefix: !input prefix
+      thermostat_label: !input thermostat_label
+      comfort: !input comfort
+      setback: !input setback
+      preheat: !input preheat
+      check_in: >-
+        {{ trigger.event.data.entity_id if trigger.id | default('') == 'check_in' else '' }}
+      zimmero: "{{ integration_entities('zimmero') }}"
+      allowed: "{{ label_entities(thermostat_label) if thermostat_label else [] }}"
+  - condition: template
+    value_template: "{{ prefix | trim != '' and comfort > setback }}"
+  - variables:
+      rooms: >-
+        {% set out = namespace(rooms=[]) %}
+        {% for area in areas() if (not check_in or area_id(check_in) == area)
+            and (area_name(area) or '').lower().startswith(prefix | trim | lower) %}
+          {% set devices = area_devices(area)
+             | select('is_device_attr', 'manufacturer', 'Zimmero')
+             | select('is_device_attr', 'model', 'Room') | list %}
+          {% if devices | count == 1 %}
+            {% set ids = area_entities(area) %}
+            {% set status = expand(device_entities(devices[0]) | select('in', zimmero)
+                 | select('in', ids) | list)
+               | selectattr('attributes.next_arrival_at', 'defined')
+               | map(attribute='entity_id') | list %}
+            {% if status | count == 1 and (not check_in or check_in == status[0]) %}
+              {% set out.rooms = out.rooms + [dict(area=area, sensor=status[0])] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ out.rooms }}
+  - repeat:
+      for_each: "{{ rooms }}"
+      sequence:
+        - variables:
+            area: "{{ repeat.item.area }}"
+            sensor: "{{ repeat.item.sensor }}"
+            status: "{{ states(sensor) }}"
+            arrival: "{{ state_attr(sensor, 'next_arrival_at') }}"
+            turnover: "{{ state_attr(sensor, 'turnover_today') }}"
+        - if:
+            - condition: template
+              value_template: >-
+                {{ (check_in == sensor and status == 'occupied'
+                    and states[sensor].last_changed == trigger.event.data.new_state.last_changed)
+                   or (not check_in and status in ['vacant', 'reserved']
+                       and ((status == 'vacant' and arrival is none)
+                            or as_timestamp(arrival, none) is not none)) }}
+          then:
+            - variables:
+                target: >-
+                  {% set warm = status == 'occupied' or (status == 'reserved' and turnover)
+                     or (arrival is not none and as_timestamp(arrival) <= as_timestamp(now()) + preheat * 60) %}
+                  {{ comfort if warm else setback }}
+            - repeat:
+                for_each: "{{ area_entities(area) | select('match', '^climate[.]') | list }}"
+                sequence:
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {{ area_id(sensor) == area and area_id(repeat.item) == area
+                             and (not thermostat_label or repeat.item in allowed)
+                             and states(sensor) == status
+                             and state_attr(sensor, 'active') is true
+                             and state_attr(sensor, 'blocked') is false
+                             and state_attr(sensor, 'next_arrival_at') == arrival
+                             and state_attr(sensor, 'turnover_today') == turnover
+                             and states(repeat.item) == 'heat'
+                             and state_attr(repeat.item, 'temperature') is number
+                             and state_attr(repeat.item, 'min_temp') | float(-273) <= target
+                             and target <= state_attr(repeat.item, 'max_temp') | float(100)
+                             and state_attr(repeat.item, 'temperature') != target }}
+                    then:
+                      - action: climate.set_temperature
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ repeat.item }}"
+                        data:
+                          temperature: "{{ target }}"

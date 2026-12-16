@@ -1,0 +1,228 @@
+blueprint:
+  name: Zimmero room thermometers for SONOFF TRVZB by area
+  description: >-
+    One automation for all matching areas. Put a room thermometer and its
+    Zigbee2MQTT TRVZB valves in the same area. Checks every 15 seconds and
+    refreshes every five minutes. Works independently of Zimmero. Does not
+    set target temperatures or change the heating mode.
+  domain: automation
+  homeassistant:
+    min_version: "2026.3.0"
+  input:
+    prefix:
+      name: Area name prefix
+      description: Case insensitive. A blank prefix disables control.
+      default: Zimmer
+      selector:
+        text: {}
+    source_label:
+      name: Required temperature entity label
+      description: >-
+        Leave blank to detect a single temperature and humidity device per
+        area. Alternatively enter a label such as Raumfühler and apply it
+        to exactly one temperature entity in every participating area.
+        When set, other sensors are never used as replacements.
+      default: ""
+      selector:
+        text: {}
+
+# The periodic diagnostic recheck can run alongside the temperature updates.
+mode: parallel
+max: 2
+triggers:
+  - trigger: homeassistant
+    event: start
+    id: start
+  - trigger: time_pattern
+    seconds: "/15"
+    id: clock
+  - trigger: time_pattern
+    minutes: "/5"
+    seconds: 5
+    id: audit
+actions:
+  - variables:
+      prefix: !input prefix
+      source_label: !input source_label
+      refresh: >-
+        {{ trigger.id | default('') != 'clock'
+           or (trigger.now.minute % 5 == 0 and trigger.now.second == 0) }}
+  - condition: template
+    value_template: "{{ prefix | trim != '' }}"
+  - variables:
+      scan: &scan >-
+        {% set mqtt = integration_entities('mqtt') %}
+        {% set label = source_label | trim %}
+        {% set marked = label_entities(label) if label else [] %}
+        {% set result = namespace(jobs=[], issues=[]) %}
+        {% for area in areas() if (area_name(area) or '').lower().startswith(prefix | trim | lower) %}
+          {% set ids = area_entities(area) %}
+          {% set room = namespace(valves=[], probes=[], problem=false) %}
+          {% for d in area_devices(area) %}
+            {% set model = ((device_attr(d, 'model') or '') ~ ' ' ~ (device_attr(d, 'model_id') or '')) | upper %}
+            {% if 'TRVZB' in model %}
+              {% set room.valves = room.valves + [d] %}
+            {% endif %}
+          {% endfor %}
+          {% if room.valves %}
+            {% for e in ids | select('match', '^sensor[.]') %}
+              {% set d = device_id(e) %}
+              {% if d and d not in room.valves and area_id(d) == area
+                    and (not label or e in marked) %}
+                {% set siblings = device_entities(d) %}
+                {% if not (siblings | select('match', '^climate[.]') | list)
+                      and (label or (state_attr(e, 'device_class') == 'temperature'
+                        and expand(siblings) | selectattr('attributes.device_class', 'defined')
+                          | selectattr('attributes.device_class', 'eq', 'humidity') | list)) %}
+                  {% set room.probes = room.probes + [e] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% set probe = room.probes | first | default('') %}
+            {% if room.probes | count != 1 or state_attr(probe, 'device_class') != 'temperature'
+                  or state_attr(probe, 'unit_of_measurement') not in ['°C', '°F']
+                  or not is_number(states(probe))
+                  or not (0 <= (now() - states[probe].last_reported).total_seconds() < 1800) %}
+              {% set room.problem = true %}
+            {% else %}
+              {% set raw = states(probe) | float %}
+              {% set unit = state_attr(probe, 'unit_of_measurement') %}
+              {% set value = ((raw - 32) * 5 / 9 if unit == '°F' else raw) | round(1) %}
+              {% for d in room.valves %}
+                {% set valve = namespace(inputs=[], sources=[]) %}
+                {% for e in device_entities(d) if e in ids and e in mqtt %}
+                  {% if e.startswith('number.') and state_attr(e, 'unit_of_measurement') == '°C'
+                        and (e.endswith('_external_temperature_input') or
+                          (state_attr(e, 'min') == 0 and state_attr(e, 'max') == 99.9)) %}
+                    {% set valve.inputs = valve.inputs + [e] %}
+                  {% elif e.startswith('select.') %}
+                    {% set opts = state_attr(e, 'options') or [] %}
+                    {% if 'remote_temperature' in opts or 'external' in opts %}
+                      {% set valve.sources = valve.sources + [e] %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% if valve.inputs | count == 1 and valve.sources | count == 1 %}
+                  {% set num = valve.inputs[0] %}
+                  {% set sel = valve.sources[0] %}
+                  {% set remote = 'remote_temperature' if 'remote_temperature' in state_attr(sel, 'options') else 'external' %}
+                  {% if not is_state(num, 'unavailable') and not is_state(sel, 'unavailable')
+                        and 0 <= value <= 99.9
+                        and state_attr(num, 'min') | float(0) <= value <= state_attr(num, 'max') | float(99.9) %}
+                    {% set result.jobs = result.jobs + [dict(area=area, probe=probe, raw=raw, unit=unit,
+                       num=num, sel=sel, remote=remote, value=value)] %}
+                  {% else %}
+                    {% set room.problem = true %}
+                  {% endif %}
+                {% else %}
+                  {% set room.problem = true %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {% if room.problem %}
+              {% set result.issues = result.issues + [area] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ dict(jobs=result.jobs, issues=result.issues) }}
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id | default('') == 'audit' }}"
+    then:
+      - variables:
+          notification: "{{ 'zimmero_trvzb_' ~ this.entity_id.split('.')[1] }}"
+          problems: "{{ scan.issues }}"
+      - if: "{{ problems | count > 0 }}"
+        then:
+          - delay: "00:01:00"
+          - variables:
+              current: *scan
+              problems: "{{ problems | select('in', current.issues) | list }}"
+      - if: "{{ problems | count > 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: "{{ notification }}"
+              title: Zimmero · SONOFF TRVZB
+              message: >-
+                {{ problems | map('area_name') | sort | join(', ') }}.
+                Prüfe Raumfühler, Messwert, Bereich und Ventilzuordnung.
+                Check the room sensor, reading, area and valve assignment.
+        else:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: "{{ notification }}"
+      - stop: Diagnostic check completed
+  - variables:
+      pending: []
+  - repeat:
+      for_each: "{{ scan.jobs }}"
+      sequence:
+        - variables:
+            job: "{{ repeat.item }}"
+        - if:
+            - condition: template
+              value_template: >-
+                {{ (refresh or states(job.num) | float(-1) != job.value or not is_state(job.sel, job.remote))
+                   and area_id(job.probe) == job.area == area_id(job.num) == area_id(job.sel)
+                   and device_id(job.num) is not none and device_id(job.num) == device_id(job.sel)
+                   and states(job.probe) | float(none) == job.raw
+                   and state_attr(job.probe, 'unit_of_measurement') == job.unit
+                   and (now() - states[job.probe].last_reported).total_seconds() < 1800 }}
+          then:
+            # Only a successful service call can add a valve to the second pass.
+            - continue_on_error: true
+              sequence:
+                - variables:
+                    sent: "{{ as_timestamp(now()) }}"
+                - action: number.set_value
+                  target:
+                    entity_id: "{{ job.num }}"
+                  data:
+                    value: "{{ job.value }}"
+                - if: "{{ not is_state(job.sel, job.remote) }}"
+                  then:
+                    - variables:
+                        pending: "{{ pending + [dict(job, sent=sent)] }}"
+            - delay:
+                milliseconds: 180
+  - condition: template
+    value_template: "{{ pending | count > 0 }}"
+  # Give all valves one shared reply window. Never reuse an earlier matching reading.
+  - wait_template: >-
+      {% set replies = namespace(ready=true) %}
+      {% for job in pending %}
+        {% if states(job.num) | float(-1) != job.value
+              or as_timestamp(states[job.num].last_reported) <= job.sent %}
+          {% set replies.ready = false %}
+        {% endif %}
+      {% endfor %}
+      {{ replies.ready }}
+    timeout: "00:00:04"
+    continue_on_timeout: true
+  - repeat:
+      for_each: "{{ pending }}"
+      sequence:
+        - variables:
+            job: "{{ repeat.item }}"
+        - if:
+            - condition: template
+              value_template: >-
+                {{ states(job.num) | float(-1) == job.value
+                   and as_timestamp(states[job.num].last_reported) > job.sent
+                   and area_id(job.probe) == job.area == area_id(job.num) == area_id(job.sel)
+                   and device_id(job.num) is not none and device_id(job.num) == device_id(job.sel)
+                   and states(job.probe) | float(none) == job.raw
+                   and state_attr(job.probe, 'unit_of_measurement') == job.unit
+                   and (now() - states[job.probe].last_reported).total_seconds() < 1800
+                   and not is_state(job.sel, 'unavailable') and not is_state(job.sel, job.remote)
+                   and job.remote in (state_attr(job.sel, 'options') or []) }}
+          then:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ job.sel }}"
+              data:
+                option: "{{ job.remote }}"
+            - delay:
+                milliseconds: 180
