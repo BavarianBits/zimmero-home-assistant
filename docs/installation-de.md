@@ -31,11 +31,13 @@ Für einen lokalen Test kannst du alternativ den Ordner `custom_components/zimme
 
 Erstelle eine Automatisierung pro Zimmer. Wähle das Zimmergerät und Thermostate im Heizbetrieb mit einem einzelnen Sollwert. Gib Komforttemperatur und niedrigere Absenktemperatur in der Temperatureinheit von Home Assistant ein. Die Vorheizzeit wird in Minuten angegeben. Der Sensor **Zimmerstatus** muss aktiviert bleiben.
 
-Die Vorlage prüft den Sollwert jede Minute. Sie berücksichtigt vorgezogene oder stornierte Buchungen beim nächsten erfolgreichen Abruf. Bei Abreise und erneuter Anreise am selben Tag bleibt die Komforttemperatur erhalten. Bei einem Ausfall bleiben die letzten Einstellungen der Thermostate bestehen. Eine manuelle Änderung des Sollwerts kann beim nächsten Durchlauf überschrieben werden.
+Vor der Anreise prüft die Vorlage den Zeitplan jede Minute. Bei einem erkannten Check-in setzt sie einmal die Komforttemperatur. Anschließend kann der Gast die Temperatur ändern. Auch nach einem Neustart oder einer unterbrochenen Verbindung bleibt die Einstellung im belegten Zimmer erhalten. Nach dem Check-out senkt die Vorlage die Temperatur ab. Bei einer erneuten Anreise am selben Tag stellt sie die Komforttemperatur ein.
+
+Bei gesperrten, inaktiven oder unbekannten Zimmern bleibt der letzte Sollwert bestehen. Das gilt auch, wenn der Zimmerstatus noch **Belegt** anzeigt. Die Vorlage wechselt den Betriebsmodus eines Thermostats nie. Prüfe bei einer längeren Sperre die Temperatur am Gerät.
 
 ## Zugang ändern und Fehler beheben
 
 * Wähle in Zimmero **Schlüssel erneuern**. Der alte Schlüssel verliert sofort seine Gültigkeit. Öffne die Benachrichtigung zur erneuten Anmeldung in Home Assistant und hinterlege die Zugangsdaten desselben Hauses.
 * **Zugang widerrufen** deaktiviert die Verbindung endgültig. Für eine spätere Verbindung brauchst du neue Zugangsdaten. Entferne den Eintrag auch in Home Assistant, wenn du ihn dauerhaft stilllegst.
-* Bei einem Netzausfall versucht Home Assistant den Abruf automatisch erneut. Prüfe bei anhaltenden Fehlern die ausgehende HTTPS-Verbindung und den letzten erfolgreichen Zugriff in Zimmero.
+* Bei einem Netzausfall oder einer vorübergehenden Zugriffssperre versucht Home Assistant den Abruf automatisch mit den bisherigen Schlüsseln erneut. Prüfe bei anhaltenden Fehlern die ausgehende HTTPS-Verbindung und den letzten erfolgreichen Zugriff in Zimmero.
 * Ohne veröffentlichten Putzplan bleibt die Anzahl der zu reinigenden Zimmer unbekannt. Ein fehlender Anreisetermin kann auch bei bestehender Verbindung normal sein.

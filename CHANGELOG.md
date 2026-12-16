@@ -9,3 +9,9 @@
 * Shared conditional polling, room discovery and registry cleanup.
 * Optional manufacturer-independent heating blueprint.
 * Automation API v1 contract, installation guides and automated validation.
+
+### Fixed
+
+* Preserve guest temperature changes after check-in, including after reconnecting.
+* Skip heating commands for blocked or inactive rooms and thermostats outside single-target heating mode.
+* Retry temporary access suspensions automatically and request new credentials for revoked connections.

@@ -24,12 +24,14 @@ New rooms appear automatically. Room renames preserve identities. A successful f
 * A confirmed arrival remains scheduled until check-in, cancellation, no-show or the end of the booked nights. Options and inquiries do not start preheating.
 * At turnover, a departing stay can still be checked in while a new stay is reserved. The next arrival always refers to the pending stay.
 * Schedule sensors use the standard local check-in and check-out times on the relevant dates. Home Assistant displays the resulting instants in its configured time zone. Unknown timestamps mean there is no corresponding scheduled stay when the connection is healthy.
-* Cleaning reflects daily and departure cleaning tasks on the published plan. Without a published plan the room shows `no_plan` and the property count is unknown. A completed task is no guarantee of physical cleanliness.
+* Cleaning reflects daily and departure cleaning tasks on the published plan. Each room with open work counts once. Tasks without a room are excluded. Without a published plan the room shows `no_plan` and the property count is unknown.
 * A vacant room has no check-in, confirmed booking for tonight, operational block or deactivation. Use Zimmero itself to determine sales availability.
 
 ## Optional heating
 
-The [room heating blueprint](blueprints/automation/zimmero/heating.yaml) accepts a room device, one or more thermostats, two temperature targets and a preheat interval. It keeps comfort during a same-day handover and skips unknown, unavailable, blocked and inactive room states. Start with one test room and verify the schedule before extending it to a property.
+The [room heating blueprint](blueprints/automation/zimmero/heating.yaml) accepts a room device, one or more single-target thermostats in heating mode, two temperature targets and a preheat interval. It sets comfort at check-in, preserves guest changes throughout the stay and keeps comfort during a same-day handover. Start with one test room and verify the schedule before extending it to a property.
+
+The room status sensor includes the independent `active` and `blocked` attributes. Heating requires `active: true` and `blocked: false`, even when the room is occupied. Older API responses without `active` can still populate sensors. The blueprint leaves the thermostat unchanged until it has both flags. An outage or a restart during an existing stay does not count as a new check-in.
 
 ## Privacy and support
 

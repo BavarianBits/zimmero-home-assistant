@@ -31,11 +31,13 @@ In **Settings > Automations & scenes > Blueprints**, import the [blueprint](../b
 
 Create one automation per room. Choose the room device and one or more thermostats in heating mode that support a single target temperature. Enter comfort and lower setback targets in Home Assistant's temperature unit. Enter preheat time in minutes. Keep the **Room status** sensor enabled.
 
-The automation checks targets every minute. It considers booking changes and cancellations after the next successful refresh. It maintains comfort during same-day turnover. When the connection fails it leaves thermostats untouched. A manual temperature change can be overwritten on the next run.
+Before arrival the automation checks the schedule every minute. It sets comfort once when it detects check-in. Guests can then adjust the temperature for the rest of their stay. Restarting Home Assistant or recovering from an outage preserves their settings. After check-out the automation sets the lower temperature unless another arrival is due that day or preheating has started.
+
+Blocked, inactive and unavailable rooms keep the last setpoint, even if the room still shows **Occupied**. The automation never changes the thermostat mode. Check the setting on the thermostat when taking a room out of service for an extended period.
 
 ## Access and troubleshooting
 
 * **Rotate key** immediately invalidates the old key. Follow the reauthentication notification in Home Assistant and enter valid credentials for the same property.
 * **Revoke access** permanently disables the connection. Create new credentials to reconnect. Remove the entry in Home Assistant as well when retiring the installation.
-* Home Assistant retries network failures automatically. If rooms remain unavailable, check outbound HTTPS connectivity and the last successful access in Zimmero.
+* Home Assistant automatically retries network failures and temporary access suspensions with the existing keys. If rooms remain unavailable, check outbound HTTPS connectivity and the last successful access in Zimmero.
 * The cleaning count stays unknown without a published plan. Missing arrival or departure dates are normal when no corresponding stay is scheduled.

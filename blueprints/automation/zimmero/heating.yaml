@@ -83,11 +83,12 @@ actions:
   - variables:
       arrival: "{{ state_attr(status_entity, 'next_arrival_at') }}"
       status: "{{ states(status_entity) }}"
+  # A batch refresh can trigger the template through any entity of the room.
   - condition: template
     value_template: >-
       {{ (status == 'occupied' and trigger.id | default('') == 'check_in'
-          and trigger.entity_id == status_entity and trigger.from_state is not none
-          and trigger.from_state.state in ['vacant', 'reserved'])
+          and trigger.from_state is not none
+          and trigger.from_state.state not in ['unknown', 'unavailable'])
          or (status == 'vacant' and arrival is none)
          or (status in ['vacant', 'reserved'] and as_timestamp(arrival, none) is not none) }}
   - variables:
